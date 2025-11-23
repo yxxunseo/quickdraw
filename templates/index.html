@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QuickDraw 그림 판정기</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 900px;
+            width: 100%;
+        }
+
+        h1 {
+            text-align: center;
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+        }
+
+        .drawing-area {
+            display: flex;
+            gap: 30px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        .canvas-container {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .canvas-wrapper {
+            border: 3px solid #667eea;
+            border-radius: 10px;
+            padding: 10px;
+            background: #f8f9fa;
+            position: relative;
+        }
+
+        #drawingCanvas {
+            display: block;
+            background: white;
+            cursor: crosshair;
+            border-radius: 5px;
+            width: 100%;
+            height: auto;
+            touch-action: none;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.3s;
+            flex: 1;
+            min-width: 120px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+
+        .btn-secondary:hover {
+            background: #5a6268;
+            transform: translateY(-2px);
+        }
+
+        .results-container {
+            flex: 1;
+            min-width: 300px;
+        }
+
+        .results {
+            background: #f8f9fa;
+            border-radius: 10px;
+            padding: 20px;
+            min-height: 200px;
+        }
+
+        .result-item {
+            background: white;
+            padding: 15px;
+            margin-bottom: 10px;
+            border-radius: 8px;
+            border-left: 4px solid #667eea;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            transition: transform 0.2s;
+        }
+
+        .result-item:hover {
+            transform: translateX(5px);
+        }
+
+        .result-category {
+            font-weight: bold;
+            color: #333;
+            font-size: 18px;
+        }
+
+        .result-confidence {
+            color: #667eea;
+            font-weight: bold;
+            font-size: 16px;
+        }
+
+        .confidence-bar {
+            width: 100%;
+            height: 8px;
+            background: #e9ecef;
+            border-radius: 4px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .confidence-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            transition: width 0.5s;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #667eea;
+            font-size: 18px;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 40px;
+            color: #6c757d;
+        }
+
+        .empty-state-icon {
+            font-size: 48px;
+            margin-bottom: 10px;
+        }
+
+        @media (max-width: 768px) {
+            .drawing-area {
+                flex-direction: column;
+            }
+
+            h1 {
+                font-size: 2em;
+            }
+
+            .container {
+                padding: 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎨 QuickDraw 그림 판정기</h1>
+        
+        <div class="drawing-area">
+            <div class="canvas-container">
+                <div class="canvas-wrapper">
+                    <canvas id="drawingCanvas" width="400" height="400"></canvas>
+                </div>
+                <div class="controls">
+                    <button class="btn-primary" onclick="predictDrawing()">판정하기</button>
+                    <button class="btn-secondary" onclick="clearCanvas()">지우기</button>
+                </div>
+            </div>
+            
+            <div class="results-container">
+                <div class="results" id="results">
+                    <div class="empty-state">
+                        <div class="empty-state-icon">✏️</div>
+                        <p>그림을 그린 후<br>"판정하기" 버튼을 눌러주세요</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('drawingCanvas');
+        const ctx = canvas.getContext('2d');
+        let isDrawing = false;
+        let lastX = 0;
+        let lastY = 0;
+
+        // 캔버스 초기화
+        ctx.strokeStyle = '#000';
+        ctx.lineWidth = 8;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        // 마우스 이벤트
+        canvas.addEventListener('mousedown', startDrawing);
+        canvas.addEventListener('mousemove', draw);
+        canvas.addEventListener('mouseup', stopDrawing);
+        canvas.addEventListener('mouseout', stopDrawing);
+
+        // 터치 이벤트
+        canvas.addEventListener('touchstart', handleTouch);
+        canvas.addEventListener('touchmove', handleTouch);
+        canvas.addEventListener('touchend', stopDrawing);
+
+        function startDrawing(e) {
+            isDrawing = true;
+            const rect = canvas.getBoundingClientRect();
+            lastX = e.clientX - rect.left;
+            lastY = e.clientY - rect.top;
+        }
+
+        function draw(e) {
+            if (!isDrawing) return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const currentX = e.clientX - rect.left;
+            const currentY = e.clientY - rect.top;
+
+            ctx.beginPath();
+            ctx.moveTo(lastX, lastY);
+            ctx.lineTo(currentX, currentY);
+            ctx.stroke();
+
+            lastX = currentX;
+            lastY = currentY;
+        }
+
+        function stopDrawing() {
+            isDrawing = false;
+        }
+
+        function handleTouch(e) {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const mouseEvent = new MouseEvent(e.type === 'touchstart' ? 'mousedown' : 
+                                             e.type === 'touchmove' ? 'mousemove' : 'mouseup', {
+                clientX: touch.clientX,
+                clientY: touch.clientY
+            });
+            canvas.dispatchEvent(mouseEvent);
+        }
+
+        function clearCanvas() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            document.getElementById('results').innerHTML = `
+                <div class="empty-state">
+                    <div class="empty-state-icon">✏️</div>
+                    <p>그림을 그린 후<br>"판정하기" 버튼을 눌러주세요</p>
+                </div>
+            `;
+        }
+
+        // 모델 로딩 상태 확인
+        async function checkModelStatus() {
+            try {
+                const response = await fetch('/status');
+                const data = await response.json();
+                
+                const resultsDiv = document.getElementById('results');
+                
+                if (!data.ready) {
+                    if (data.loading) {
+                        resultsDiv.innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-state-icon">⏳</div>
+                                <p>QuickDraw 데이터를 다운로드하는 중입니다...<br>
+                                <small>잠시만 기다려주세요 (약 1-2분 소요)</small></p>
+                            </div>
+                        `;
+                        // 3초 후 다시 확인
+                        setTimeout(checkModelStatus, 3000);
+                    } else {
+                        resultsDiv.innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-state-icon">⚠️</div>
+                                <p>모델을 로드할 수 없습니다</p>
+                            </div>
+                        `;
+                    }
+                } else {
+                    resultsDiv.innerHTML = `
+                        <div class="empty-state">
+                            <div class="empty-state-icon">✏️</div>
+                            <p>그림을 그린 후<br>"판정하기" 버튼을 눌러주세요</p>
+                        </div>
+                    `;
+                }
+            } catch (error) {
+                console.error('Status check error:', error);
+            }
+        }
+
+        // 페이지 로드 시 상태 확인
+        checkModelStatus();
+
+        async function predictDrawing() {
+            // 캔버스를 이미지로 변환
+            const imageData = canvas.toDataURL('image/png');
+            
+            // 결과 영역에 로딩 표시
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '<div class="loading">판정 중...</div>';
+
+            try {
+                const response = await fetch('/predict', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ image: imageData })
+                });
+
+                const data = await response.json();
+
+                if (data.success) {
+                    displayResults(data.predictions);
+                } else {
+                    if (data.loading) {
+                        resultsDiv.innerHTML = `
+                            <div class="empty-state">
+                                <div class="empty-state-icon">⏳</div>
+                                <p>데이터를 로드하는 중입니다...<br>
+                                <small>잠시 후 다시 시도해주세요</small></p>
+                            </div>
+                        `;
+                        // 3초 후 다시 확인
+                        setTimeout(checkModelStatus, 3000);
+                    } else {
+                        resultsDiv.innerHTML = `<div class="empty-state">오류: ${data.error || '알 수 없는 오류'}</div>`;
+                    }
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="empty-state">오류: ${error.message}</div>`;
+            }
+        }
+
+        function displayResults(predictions) {
+            const resultsDiv = document.getElementById('results');
+            
+            if (predictions.length === 0) {
+                resultsDiv.innerHTML = '<div class="empty-state">결과가 없습니다</div>';
+                return;
+            }
+
+            let html = '';
+            predictions.forEach((pred, index) => {
+                const confidence = (pred.confidence * 100).toFixed(1);
+                const category = pred.category;
+                
+                html += `
+                    <div class="result-item">
+                        <div>
+                            <div class="result-category">${index + 1}. ${category}</div>
+                            <div class="confidence-bar">
+                                <div class="confidence-fill" style="width: ${confidence}%"></div>
+                            </div>
+                        </div>
+                        <div class="result-confidence">${confidence}%</div>
+                    </div>
+                `;
+            });
+
+            resultsDiv.innerHTML = html;
+        }
+    </script>
+</body>
+</html>
+
